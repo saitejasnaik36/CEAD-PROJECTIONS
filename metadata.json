@@ -1,0 +1,6 @@
+{
+  "name": "CAED Projections",
+  "description": "Parse engineering graphics problem statements into mathematically accurate 2D orthographic projections and interactive 3D isometric figures.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

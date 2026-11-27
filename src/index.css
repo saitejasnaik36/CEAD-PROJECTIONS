@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --color-surface: #faf8ff;
+  --color-surface-bright: #faf8ff;
+  --color-surface-dim: #d2d9f4;
+  --color-surface-variant: #dae2fd;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f2f3ff;
+  --color-surface-container: #eaedff;
+  --color-surface-container-high: #e2e7ff;
+  --color-surface-container-highest: #dae2fd;
+
+  --color-on-surface: #131b2e;
+  --color-on-surface-variant: #434655;
+  --color-outline: #737686;
+  --color-outline-variant: #c3c6d7;
+
+  --color-primary: #004ac6;
+  --color-primary-container: #2563eb;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #eeefff;
+  --color-primary-fixed: #dbe1ff;
+  --color-primary-fixed-dim: #b4c5ff;
+
+  --color-secondary: #006780;
+  --color-secondary-container: #76dcff;
+  --color-on-secondary: #ffffff;
+  --color-on-secondary-container: #006077;
+
+  --color-tertiary: #973400;
+  --color-tertiary-container: #c04400;
+  --color-on-tertiary: #ffffff;
+
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  --font-display: "Space Grotesk", sans-serif;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.bg-drafting-grid {
+  background-image:
+    linear-gradient(to right, rgba(19, 27, 46, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(19, 27, 46, 0.035) 1px, transparent 1px),
+    linear-gradient(to right, rgba(0, 74, 198, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 74, 198, 0.06) 1px, transparent 1px);
+  background-size: 10px 10px, 10px 10px, 50px 50px, 50px 50px;
+}
+
+.blueprint-spotlight-layer {
+  background: radial-gradient(
+    650px circle at var(--mouse-x, 50vw) var(--mouse-y, 40vh),
+    rgba(37, 99, 235, 0.16),
+    rgba(6, 182, 212, 0.08) 35%,
+    rgba(0, 74, 198, 0.02) 60%,
+    transparent 75%
+  );
+  pointer-events: none;
+}
+
+.blueprint-glow-revealer {
+  mask-image: radial-gradient(
+    480px circle at var(--section-mouse-x, var(--mouse-x, 50vw))
+      var(--section-mouse-y, var(--mouse-y, 40vh)),
+    black 20%,
+    rgba(0, 0, 0, 0.6) 50%,
+    transparent 85%
+  );
+  -webkit-mask-image: radial-gradient(
+    480px circle at var(--section-mouse-x, var(--mouse-x, 50vw))
+      var(--section-mouse-y, var(--mouse-y, 40vh)),
+    black 20%,
+    rgba(0, 0, 0, 0.6) 50%,
+    transparent 85%
+  );
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(0, 103, 128, 0.45))
+    drop-shadow(0 0 16px rgba(37, 99, 235, 0.5));
+}
+
+.sketch-interactive-group {
+  transition: opacity 0.4s ease, filter 0.4s ease, stroke 0.4s ease;
+}
+
+.section-hover-container:hover .sketch-interactive-group {
+  opacity: 0.95;
+  filter: drop-shadow(0 0 5px rgba(37, 99, 235, 0.35));
+}
+
+@keyframes pulse-subtle {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
