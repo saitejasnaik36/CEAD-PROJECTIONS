@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, Compass, Minus, Plus } from 'lucide-react';
 import { HERO_SAMPLE_CHIPS } from '../data/sampleProblems';
 import { polygonNameFromSides } from '../engine/parser';
+import { VoiceCommandControl } from './VoiceCommandBar';
 
 interface LandingViewProps {
   prompt: string;
@@ -159,6 +160,16 @@ export function LandingView({
                     ? 'From prompt (3–12 sides)'
                     : `${customSides} sides · ${polygonNameFromSides(customSides, false)}`}
                 </span>
+              </div>
+
+              <div className="px-1.5">
+                <VoiceCommandControl
+                  onTranscriptUpdate={(text) => onPromptChange(text)}
+                  onGenerateFromVoice={(finalText) => {
+                    onPromptChange(finalText);
+                    onGenerateInWorkspace(finalText, 'split', customSides);
+                  }}
+                />
               </div>
             </form>
           </div>

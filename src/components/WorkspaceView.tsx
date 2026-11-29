@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Download,
   Keyboard,
+  Loader2,
   Minus,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import { HERO_SAMPLE_CHIPS } from '../data/sampleProblems';
 import { exportAsDXF, exportAsSVG } from '../engine/exportUtils';
@@ -21,7 +24,9 @@ import {
   updatePromptTextForSides,
 } from '../engine/parser';
 import { WorkspaceViewMode } from '../hooks/useGlobalShortcuts';
+import { solveQuestionWithApi } from '../services/aiClient';
 import {
+  AiSolveResponse,
   LayerVisibility,
   OrthographicViewFilter,
   ParsedProblem,
@@ -33,6 +38,7 @@ import {
 } from '../types/caed';
 import { Viewport2D } from './Viewport2D';
 import { Viewport3D } from './Viewport3D';
+import { VoiceCommandControl } from './VoiceCommandBar';
 
 interface WorkspaceViewProps {
   prompt: string;
@@ -83,6 +89,78 @@ export function WorkspaceView({
   const [positionFilter, setPositionFilter] = useState<PositionStageFilter>('all');
   const [activePosition3D, setActivePosition3D] = useState<1 | 2 | 3>(3);
 
+  const [aiResponse, setAiResponse] = useState<AiSolveResponse | null>(null);
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiRequestSeqRef = useRef<number>(0);
+  const latestPromptRef = useRef<string>(prompt);
+  const latestStandardRef = useRef<ProjectionStandard>(standard);
+  latestPromptRef.current = prompt;
+  latestStandardRef.current = standard;
+
+  const runAiAnalysis = useCallback(
+    async (
+      targetPrompt: string,
+      targetStandard: ProjectionStandard,
+      sidesOverride: number | null = null
+    ) => {
+      const trimmed = targetPrompt.trim();
+      aiAbortRef.current?.abort();
+
+      if (!trimmed) {
+        setAiResponse(null);
+        setAiError(null);
+        setAiLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      aiAbortRef.current = controller;
+      const reqId = ++aiRequestSeqRef.current;
+
+      setAiLoading(true);
+      setAiError(null);
+
+      try {
+        const data = await solveQuestionWithApi({
+          prompt: trimmed,
+          standard: targetStandard,
+          sides: sidesOverride,
+          signal: controller.signal,
+        });
+
+        if (reqId !== aiRequestSeqRef.current) return;
+
+        setAiResponse(data);
+        setParsedOverrides({});
+
+        const recStage = data.aiAnswer.recommendedPositionStage;
+        setPositionFilter('all');
+        setActivePosition3D(recStage === 'all' ? 3 : recStage);
+
+        const recView = data.aiAnswer.recommendedViewFilter;
+        setViewFilter(recView);
+      } catch (err) {
+        if (controller.signal.aborted || reqId !== aiRequestSeqRef.current) {
+          return;
+        }
+        setAiError(err instanceof Error ? err.message : 'Unable to reach Gemini backend.');
+      } finally {
+        if (reqId === aiRequestSeqRef.current) {
+          setAiLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
+
   useEffect(() => {
     if (initialSides && initialSides >= 3 && initialSides <= 12) {
       setParsedOverrides({
@@ -95,12 +173,29 @@ export function WorkspaceView({
     setViewFilter('all');
     setPositionFilter('all');
     setActivePosition3D(3);
-  }, [resetSignal, initialSides]);
 
-  const baseParsed = useMemo(
+    void runAiAnalysis(latestPromptRef.current, latestStandardRef.current, initialSides);
+  }, [resetSignal, initialSides, runAiAnalysis]);
+
+  const localParsed = useMemo(
     () => parseEngineeringPrompt(prompt, standard),
     [prompt, standard]
   );
+
+  const baseParsed = useMemo(() => {
+    if (aiResponse && aiResponse.problem.rawPrompt.trim() === prompt.trim()) {
+      if (aiResponse.problem.standard === standard) {
+        return aiResponse.problem;
+      }
+      const meta = buildProblemTitleAndSubtitle({ ...aiResponse.problem, standard });
+      return {
+        ...aiResponse.problem,
+        standard,
+        ...meta,
+      };
+    }
+    return localParsed;
+  }, [aiResponse, localParsed, prompt, standard]);
 
   const activeProblem: ParsedProblem = useMemo(() => {
     const merged: ParsedProblem = {
@@ -168,6 +263,7 @@ export function WorkspaceView({
   const handleParseSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setParsedOverrides({});
+    void runAiAnalysis(prompt, standard, null);
   };
 
   const handleSelectSample = (samplePrompt: string) => {
@@ -176,6 +272,7 @@ export function WorkspaceView({
     setViewFilter('all');
     setPositionFilter('all');
     setActivePosition3D(3);
+    void runAiAnalysis(samplePrompt, standard, null);
   };
 
   const handleViewFilterChange = (next: OrthographicViewFilter) => {
@@ -363,12 +460,35 @@ export function WorkspaceView({
           )}
           <button
             type="submit"
-            title="Update drawing (Ctrl+Enter)"
-            className="px-4 py-2 rounded bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-sm font-medium transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+            disabled={aiLoading}
+            title="Ask Gemini & project position (Ctrl+Enter)"
+            className="px-4 py-2 rounded bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary disabled:opacity-70 text-sm font-medium transition-colors shrink-0 cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5"
           >
-            Update Drawing
+            {aiLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Analyzing...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4" />
+                <span>Ask Gemini &amp; Project</span>
+              </>
+            )}
           </button>
         </form>
+
+        <VoiceCommandControl
+          onTranscriptUpdate={(text) => {
+            onPromptChange(text);
+            setParsedOverrides({});
+          }}
+          onGenerateFromVoice={(finalText) => {
+            onPromptChange(finalText);
+            setParsedOverrides({});
+            void runAiAnalysis(finalText, standard, null);
+          }}
+        />
       </div>
 
       {/* Main Two-Zone Sandbox */}
@@ -534,6 +654,155 @@ export function WorkspaceView({
               </div>
             )}
           </div>
+
+          {/* Gemini Answer & Position Projection Card */}
+          {(aiLoading || aiError || aiResponse) && (
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                  <span className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-on-surface">
+                    Gemini Answer &amp; Position Projection
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {aiResponse && (
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono-tech text-[10px] font-medium border ${
+                        aiResponse.source === 'gemini'
+                          ? 'bg-primary/10 text-primary border-primary/30'
+                          : 'bg-surface-container-low text-on-surface-variant border-outline-variant'
+                      }`}
+                    >
+                      {aiResponse.source === 'gemini'
+                        ? `Gemini (${aiResponse.model || 'gemini-2.5-flash'})`
+                        : 'Deterministic Fallback'}
+                    </span>
+                  )}
+                  {isOrtho && positionFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => handlePositionFilterChange('all')}
+                      className="font-mono-tech text-[11px] text-primary hover:underline cursor-pointer"
+                    >
+                      Show All 3 Pos
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {aiLoading && !aiResponse && (
+                <div className="flex items-center gap-2 text-sm text-on-surface-variant py-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+                  <span>Analyzing question and projecting orthographic/3D positions...</span>
+                </div>
+              )}
+
+              {aiError && (
+                <div className="px-3 py-2 rounded border border-error/30 bg-error-container/40 text-xs text-on-error-container">
+                  Gemini backend unavailable ({aiError}). Showing local deterministic projection.
+                </div>
+              )}
+
+              {aiResponse && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono-tech text-[11px] text-secondary font-medium">
+                        {aiResponse.aiAnswer.positionAnalysis.quadrant}
+                      </span>
+                      {aiResponse.source === 'deterministic-fallback' && (
+                        <span className="font-mono-tech text-[10px] text-outline">
+                          Add GEMINI_API_KEY in .env for live Gemini AI
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-on-surface leading-relaxed">
+                      {aiResponse.aiAnswer.answer}
+                    </p>
+                  </div>
+
+                  {/* Interactive 3-Position Projection Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          stage: 1 as const,
+                          label: 'Position 1',
+                          text: aiResponse.aiAnswer.positionAnalysis.position1,
+                        },
+                        {
+                          stage: 2 as const,
+                          label: 'Position 2',
+                          text: aiResponse.aiAnswer.positionAnalysis.position2,
+                        },
+                        {
+                          stage: 3 as const,
+                          label: 'Position 3',
+                          text: aiResponse.aiAnswer.positionAnalysis.position3,
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const isFocused =
+                        isOrtho &&
+                        (positionFilter === item.stage ||
+                          (positionFilter === 'all' && activePosition3D === item.stage));
+                      return (
+                        <button
+                          key={item.stage}
+                          type="button"
+                          onClick={() => {
+                            if (isOrtho) {
+                              handlePositionFilterChange(item.stage);
+                            }
+                          }}
+                          disabled={!isOrtho}
+                          title={
+                            isOrtho
+                              ? `Project ${item.label} in 2D & 3D viewports`
+                              : item.label
+                          }
+                          className={`text-left p-2.5 rounded border transition-colors flex flex-col gap-1 ${
+                            isOrtho ? 'cursor-pointer' : 'cursor-default'
+                          } ${
+                            isFocused
+                              ? 'border-primary bg-surface-container-low/90'
+                              : 'border-outline-variant bg-surface-container-lowest hover:border-primary/60'
+                          }`}
+                        >
+                          <span className="font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-primary">
+                            {item.label}
+                          </span>
+                          <span className="text-xs text-on-surface-variant leading-snug">
+                            {item.text}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {aiResponse.aiAnswer.draftingChecklist.length > 0 && (
+                    <div className="pt-2 border-t border-outline-variant/70 flex flex-col gap-1.5">
+                      <span className="font-mono-tech text-[10px] uppercase tracking-wider text-on-surface-variant font-medium">
+                        Drafting Checklist
+                      </span>
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {aiResponse.aiAnswer.draftingChecklist.slice(0, 6).map((tip, idx) => (
+                          <li
+                            key={`${idx}-${tip.slice(0, 16)}`}
+                            className="flex items-start gap-1.5 text-xs text-on-surface-variant"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                            <span>{tip}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Step-by-Step Construction Playback Deck */}
           <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-4 flex flex-col gap-3">

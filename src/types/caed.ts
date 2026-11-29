@@ -174,3 +174,27 @@ export interface LayerVisibility {
   rays3D: boolean;
   sideView: boolean;
 }
+
+export interface AiPositionAnalysis {
+  quadrant: string;
+  position1: string;
+  position2: string;
+  position3: string;
+}
+
+export interface AiAnswerPayload {
+  answer: string;
+  positionAnalysis: AiPositionAnalysis;
+  draftingChecklist: string[];
+  recommendedPositionStage: PositionStageFilter;
+  recommendedViewFilter: OrthographicViewFilter;
+}
+
+export interface AiSolveResponse {
+  problem: ParsedProblem;
+  solved: SolvedProjection;
+  aiAnswer: AiAnswerPayload;
+  source: 'gemini' | 'deterministic-fallback';
+  model?: string;
+  warning?: string;
+}
